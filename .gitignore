@@ -1,0 +1,19 @@
+# 凭证与个人数据，绝不推送
+.secrets/
+*.token
+token.txt
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# 系统
+Thumbs.db
+desktop.ini
+.DS_Store
+~$*
+
+# 临时
+*.tmp
+*.bak
