@@ -2,20 +2,20 @@
 # -*- coding: utf-8 -*-
 """赛博永生 · 记忆库工具
 
-单一数据源：数据/memories.jsonl   每行一条 JSON。
-被淘汰的记忆不删除，移到 数据/archive.jsonl 留痕。
+仓库结构（按内容形态分）：
+    README.md      自我介绍、世界观、说明
+    thoughts/      随笔、价值观、反思、审美偏好
+    knowledge/     学习笔记、知识体系、读过的东西
+    works/         产出的文字、方案、脚本、艺术产出
+    timeline/      人生节点（脱敏版）
+    schema/        给 AI 的提示与规则
 
-分层：
-    core   — 关于"这个人是谁"的稳定信息，默认层级，进主视图
-    detail — 有用素材，进 07-细节与素材.md，不挤占主视图
+数据源：schema/data/memories.jsonl   被淘汰的进 schema/data/archive.jsonl
 
 用法：
-    python memory.py add --type fact --title "..." --text "..." [--tier core|detail] [--tags a,b]
-    python memory.py list [--type fact] [--tier core] [--limit 20]
-    python memory.py show                     列出全部记录及其 id
-    python memory.py archive <id前缀> [...]    把记录移入 archive（不是删除）
-    python memory.py render
-    python memory.py stats
+    python memory.py add --type fact --title "..." --text "..." [--tier core|detail]
+    python memory.py list|show|stats|render
+    python memory.py archive <id前缀> [...] --reason "..."
 """
 import argparse
 import datetime
@@ -24,25 +24,41 @@ import os
 import sys
 import uuid
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA = os.path.join(ROOT, "数据", "memories.jsonl")
-ARCHIVE = os.path.join(ROOT, "数据", "archive.jsonl")
-LIB = os.path.join(ROOT, "记忆库")
+# ---------------------------------------------------------------- 路径
 
+def find_root(start=None):
+    """向上找到含 .gitignore 的目录作为仓库根。"""
+    d = os.path.abspath(start or os.path.dirname(os.path.abspath(__file__)))
+    for _ in range(6):
+        if os.path.exists(os.path.join(d, ".gitignore")):
+            return d
+        parent = os.path.dirname(d)
+        if parent == d:
+            break
+        d = parent
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+ROOT = find_root()
+DATA = os.path.join(ROOT, "schema", "data", "memories.jsonl")
+ARCHIVE = os.path.join(ROOT, "schema", "data", "archive.jsonl")
+INDEX_FILE = os.path.join(ROOT, "schema", "索引.md")
+
+# type -> (中文名, 目标文件, 是否按时间排序)
 TYPES = {
-    "event":  ("事件", "01-时间线.md", True),
-    "pref":   ("偏好", "02-偏好与习惯.md", False),
-    "fact":   ("事实", "03-事实库.md", False),
-    "quote":  ("原话", "04-原话存档.md", True),
-    "goal":   ("目标", "05-项目与目标.md", False),
-    "person": ("人物", "06-人物与关系.md", False),
+    "event":  ("事件", "timeline/时间线.md", True),
+    "pref":   ("偏好", "thoughts/价值观与偏好.md", False),
+    "fact":   ("事实", "schema/事实.md", False),
+    "quote":  ("原话", "thoughts/原话.md", True),
+    "goal":   ("目标", "works/项目与目标.md", False),
+    "person": ("人物", "schema/人物与关系.md", False),
 }
 ORDER = list(TYPES.keys())
-DETAIL_FILE = "07-细节与素材.md"
+DETAIL_FILE = "knowledge/碎片素材.md"
 
 HEADER = (
-    "<!-- 本文件由 工具/memory.py 自动生成，请勿手工修改。 -->\n"
-    "<!-- 新增：python 工具/memory.py add --type ... --title ... --text ... -->\n\n"
+    "<!-- 本文件由 schema/tools/memory.py 自动生成，请勿手工修改。 -->\n"
+    "<!-- 新增：python schema/tools/memory.py add --type ... --title ... --text ... -->\n\n"
 )
 
 
@@ -119,25 +135,29 @@ def _fmt(rec):
     return f"{head}\n\n{body}\n\n<sub>{meta}</sub>\n"
 
 
+def _write(rel, content):
+    path = os.path.join(ROOT, rel)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(content.rstrip() + "\n")
+
+
 def render():
-    os.makedirs(LIB, exist_ok=True)
     records = load()
     core = [r for r in records if r.get("tier", "core") == "core"]
     detail = [r for r in records if r.get("tier", "core") != "core"]
 
-    for t, (label, filename, by_time) in TYPES.items():
+    for t, (label, rel, by_time) in TYPES.items():
         items = _sort([r for r in core if r.get("type") == t], by_time)
         parts = [HEADER, f"# {label}（{len(items)} 条）\n\n"]
         if not items:
             parts.append("_暂无记录。_\n")
         for r in items:
             parts.append(_fmt(r) + "\n---\n\n")
-        with open(os.path.join(LIB, filename), "w", encoding="utf-8") as f:
-            f.write("".join(parts).rstrip() + "\n")
+        _write(rel, "".join(parts))
 
-    # 细节层
-    dp = [HEADER, f"# 细节与素材（{len(detail)} 条）\n\n",
-          "> 有用但不够身份级的信息。需要时来翻，不必记住。\n\n"]
+    dp = [HEADER, f"# 碎片素材（{len(detail)} 条）\n\n",
+          "> 有用但不到身份级的材料。需要时来翻，不必记住。\n\n"]
     if not detail:
         dp.append("_暂无记录。_\n")
     for t in ORDER:
@@ -147,21 +167,18 @@ def render():
         dp.append(f"## {TYPES[t][0]}\n\n")
         for r in items:
             dp.append(_fmt(r) + "\n---\n\n")
-    with open(os.path.join(LIB, DETAIL_FILE), "w", encoding="utf-8") as f:
-        f.write("".join(dp).rstrip() + "\n")
+    _write(DETAIL_FILE, "".join(dp))
 
-    # 索引
-    n_core = len(core)
     counts = " · ".join(f"{TYPES[t][0]} {sum(1 for r in core if r.get('type') == t)}"
                         for t in ORDER)
     idx = [HEADER, "# 记忆索引\n\n",
-           f"**核心 {n_core} 条**（关于我是谁）· 细节 {len(detail)} 条 · "
-           f"已归档 {len(_read_raw(ARCHIVE))} 条\n\n", counts + "\n\n"]
-    idx.append(f"| 类别 | 文件 |\n| --- | --- |\n")
+           f"**核心 {len(core)} 条** · 细节 {len(detail)} 条 · "
+           f"已归档 {len(_read_raw(ARCHIVE))} 条\n\n", counts + "\n\n",
+           "| 内容 | 位置 |\n| --- | --- |\n"]
     for t in ORDER:
-        label, filename, _ = TYPES[t]
-        idx.append(f"| {label} | [{filename}]({filename}) |\n")
-    idx.append(f"| 细节素材 | [{DETAIL_FILE}]({DETAIL_FILE}) |\n")
+        label, rel, _ = TYPES[t]
+        idx.append(f"| {label} | [{rel}](../{rel}) |\n")
+    idx.append(f"| 细节素材 | [{DETAIL_FILE}](../{DETAIL_FILE}) |\n")
     recent = sorted(core, key=lambda r: r.get("ts", ""), reverse=True)[:10]
     idx.append("\n## 最近核心记忆\n\n")
     if not recent:
@@ -169,7 +186,9 @@ def render():
     for r in recent:
         idx.append(f"- `{_day(r)}` **{r.get('title') or '（无标题）'}** — "
                    f"{(r.get('text') or '')[:60].replace(chr(10), ' ')}\n")
-    with open(os.path.join(LIB, "09-索引.md"), "w", encoding="utf-8") as f:
+    path = INDEX_FILE
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
         f.write("".join(idx).rstrip() + "\n")
 
     return len(records)
@@ -200,7 +219,7 @@ def cmd_add(args):
     }
     append(rec)
     n = render()
-    print(f"已记录 [{TYPES[args.type][0]}/{args.tier}] {title}  ·  共 {n} 条")
+    print(f"已记录 [{TYPES[args.type][0]}/{args.tier}] {title}  ·  共 {n} 条 → {TYPES[args.type][1]}")
     return 0
 
 

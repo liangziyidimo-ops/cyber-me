@@ -22,16 +22,32 @@ import hashlib
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+def find_root(start=None):
+    """向上找到含 .gitignore 的目录作为仓库根。"""
+    d = os.path.abspath(start or os.path.dirname(os.path.abspath(__file__)))
+    for _ in range(6):
+        if os.path.exists(os.path.join(d, ".gitignore")):
+            return d
+        parent = os.path.dirname(d)
+        if parent == d:
+            break
+        d = parent
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+ROOT = find_root()
 SECRETS = os.path.join(ROOT, ".secrets")
 CFG = os.path.join(SECRETS, "github.json")
 TOKEN_FILE = os.path.join(SECRETS, "github_token")
 
-INCLUDE = ["README.md", ".gitignore", "记忆库", "数据", "工具", "档案"]
+INCLUDE = ["README.md", ".gitignore", "thoughts", "knowledge", "works", "timeline", "schema"]
+# 历史遗留目录：本地已废弃，远端也要清掉，否则会留下孤儿副本
+LEGACY = ["记忆库", "数据", "工具", "档案"]
 EXCLUDE_NAMES = {"__pycache__", ".secrets"}
 EXCLUDE_EXT = {".pyc", ".pyo"}
 API = "https://api.github.com"
@@ -39,27 +55,36 @@ API = "https://api.github.com"
 
 # ---------------------------------------------------------------- HTTP
 
-def api(method, path, token, payload=None):
+def api(method, path, token, payload=None, attempts=3):
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
-    req = urllib.request.Request(API + path, data=data, method=method)
-    req.add_header("Authorization", "Bearer " + token)
-    req.add_header("Accept", "application/vnd.github+json")
-    req.add_header("X-GitHub-Api-Version", "2022-11-28")
-    req.add_header("User-Agent", "cyber-me-sync/2.0")
-    if data is not None:
-        req.add_header("Content-Type", "application/json")
-    try:
-        with urllib.request.urlopen(req, timeout=45) as resp:
-            body = resp.read().decode("utf-8")
-            return resp.status, (json.loads(body) if body.strip() else {})
-    except urllib.error.HTTPError as e:
-        raw = e.read().decode("utf-8", errors="replace")
+    last = (0, {})
+    for i in range(attempts):
+        req = urllib.request.Request(API + path, data=data, method=method)
+        req.add_header("Authorization", "Bearer " + token)
+        req.add_header("Accept", "application/vnd.github+json")
+        req.add_header("X-GitHub-Api-Version", "2022-11-28")
+        req.add_header("User-Agent", "cyber-me-sync/2.0")
+        if data is not None:
+            req.add_header("Content-Type", "application/json")
         try:
-            return e.code, json.loads(raw)
-        except json.JSONDecodeError:
-            return e.code, {"raw": raw}
-    except urllib.error.URLError as e:
-        return 0, {"raw": f"网络错误: {e.reason}"}
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                body = resp.read().decode("utf-8")
+                return resp.status, (json.loads(body) if body.strip() else {})
+        except urllib.error.HTTPError as e:
+            raw = e.read().decode("utf-8", errors="replace")
+            try:
+                last = (e.code, json.loads(raw))
+            except json.JSONDecodeError:
+                last = (e.code, {"raw": raw})
+            # 5xx 才重试；4xx 是逻辑错误，重试无意义
+            if e.code < 500:
+                return last
+        except (urllib.error.URLError, OSError) as e:
+            reason = getattr(e, "reason", e)
+            last = (0, {"raw": f"网络错误: {reason}"})
+        if i < attempts - 1:
+            time.sleep(1.5 * (i + 1))
+    return last
 
 
 def repo_api(cfg, method, path, payload=None):
@@ -115,7 +140,7 @@ def local_snapshot():
 
 
 def in_scope(path):
-    for item in INCLUDE:
+    for item in INCLUDE + LEGACY:
         if path == item or path.startswith(item + "/"):
             return True
     return False
