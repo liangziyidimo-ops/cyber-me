@@ -181,6 +181,7 @@ def commit_files(cfg, snap, branch, message, orphans=False):
         base_tree, parent, tree_sha = None, None, None
         old_sha, _, _ = remote_state(cfg, branch)
         paths = sorted(snap)
+        deletes = []
     else:
         parent, tree_sha, adds, updates, deletes = plan(cfg, snap, branch)
         old_sha = parent

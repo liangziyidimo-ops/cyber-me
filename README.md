@@ -12,7 +12,7 @@
 
 - **单一数据源** —— `数据/memories.jsonl`，每行一条记忆，只追加不覆写。
 - **可读视图** —— `记忆库/*.md`，由数据源自动渲染成人能直接读的页面。
-- **不可篡改的时间线** —— 每次同步 = 一个 commit，谁在什么时候记了什么，全部留痕。
+- **有据可查的时间线** —— 每次同步 = **一个原子 commit**（Git Data API），不是每文件一个。谁在什么时候记了什么，都带时间戳留在提交历史里。需要说明：作为仓库所有者，我**可以**改写甚至抹掉这个历史（见 `reset` 命令），所以它是**证据链**，不是公证书。
 - **零依赖** —— 只用 Python 标准库 + GitHub REST API，不需要装 git。
 
 ## 目录
@@ -44,9 +44,12 @@ $PY 工具/memory.py add --type fact --title "常用语言" --text "我主要用
 $PY 工具/memory.py list --limit 20
 $PY 工具/memory.py stats
 
-# 同步到 GitHub
+# 同步到 GitHub（一次同步 = 一个原子提交）
 $PY 工具/github_sync.py check
 $PY 工具/github_sync.py push -m "记忆更新：2026-12-08"
+
+# 重建基线（把全部文件压成一个初始提交，会丢弃远端历史）
+$PY 工具/github_sync.py reset -m "记忆库初始化"
 ```
 
 记忆类型：`event` 事件 · `pref` 偏好 · `fact` 事实 · `quote` 原话 · `goal` 目标 · `person` 人物
