@@ -27,8 +27,10 @@
 | `记忆库/04-原话存档.md` | 我说过的原话（自动生成） |
 | `记忆库/05-项目与目标.md` | 我在做的事（自动生成） |
 | `记忆库/06-人物与关系.md` | 我身边的人（自动生成） |
+| `记忆库/07-细节与素材.md` | 有用但不到身份级的素材（自动生成） |
 | `记忆库/09-索引.md` | 总览与最近更新（自动生成） |
 | `数据/memories.jsonl` | 真正的数据源 |
+| `数据/archive.jsonl` | 被淘汰的记忆，留痕不删除 |
 | `工具/memory.py` | 写入 / 渲染 / 检索记忆 |
 | `工具/github_sync.py` | 同步到 GitHub |
 
@@ -37,8 +39,11 @@
 ```bash
 PY="C:\Users\HP\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 
-# 记一条
-$PY 工具/memory.py add --type fact --title "常用语言" --text "我主要用中文交流。" --tags 语言,习惯
+# 记一条（core = 身份级，默认；detail = 素材级）
+$PY 工具/memory.py add --type fact --title "常用语言" --text "我主要用中文交流。" --tags 语言
+
+# 淘汰一条（移入 archive，不删除）
+$PY 工具/memory.py archive <id前缀> --reason "有闻必录，不该占位"
 
 # 看最近
 $PY 工具/memory.py list --limit 20
